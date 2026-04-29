@@ -1,0 +1,12 @@
+{
+  "name": "reqrun-example-vercel-function",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vercel dev"
+  },
+  "devDependencies": {
+    "vercel": "^48.2.7"
+  }
+}
