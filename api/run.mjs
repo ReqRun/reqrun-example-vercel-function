@@ -19,6 +19,31 @@ function getReqRunApiKey() {
   return apiKey;
 }
 
+function getReqRunSigningSecret() {
+  const signingSecret = (process.env.REQRUN_SIGNING_SECRET || "").trim();
+
+  if (!signingSecret) {
+    throw new Error("Missing REQRUN_SIGNING_SECRET. Copy .env.example to .env.local and add the signing secret shown when you created the key.");
+  }
+
+  return signingSecret;
+}
+
+function getSignedReqRunHeaders(path, method, bodyString = "") {
+  const timestamp = new Date().toISOString();
+  const nonce = crypto.randomUUID().replace(/-/g, "");
+  const bodyHash = crypto.createHash("sha256").update(bodyString).digest("hex");
+  const signaturePayload = [method, path, timestamp, nonce, bodyHash].join("\n");
+  const signature = crypto.createHmac("sha256", getReqRunSigningSecret()).update(signaturePayload).digest("hex");
+
+  return {
+    Authorization: `Bearer ${getReqRunApiKey()}`,
+    "X-ReqRun-Timestamp": timestamp,
+    "X-ReqRun-Nonce": nonce,
+    "X-ReqRun-Signature": `v1=${signature}`,
+  };
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method !== "POST") {
@@ -43,18 +68,22 @@ export default async function handler(req, res) {
       });
     }
 
-    const response = await fetch(`${getReqRunBaseUrl()}/v1/chat/completions`, {
+    const path = "/v1/chat/completions";
+    const reqRunBody = {
+      model: req.body?.model || "gpt-5-nano",
+      messages: [{ role: "user", content: prompt }],
+      wait: req.body?.wait === true,
+      idempotency_key: req.body?.idempotencyKey || `vercel-${crypto.randomUUID()}`,
+    };
+    const bodyString = JSON.stringify(reqRunBody);
+
+    const response = await fetch(`${getReqRunBaseUrl()}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${getReqRunApiKey()}`,
+        ...getSignedReqRunHeaders(path, "POST", bodyString),
       },
-      body: JSON.stringify({
-        model: req.body?.model || "gpt-5-nano",
-        messages: [{ role: "user", content: prompt }],
-        wait: req.body?.wait === true,
-        idempotency_key: req.body?.idempotencyKey || `vercel-${crypto.randomUUID()}`,
-      }),
+      body: bodyString,
     });
 
     const payload = await response.json();
